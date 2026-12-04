@@ -5,6 +5,14 @@ const rules = ['main', 'notUnderSanctions'];
 const sourceFields = ['type', 'label', 'url', 'update_interval'];
 const memberFields = ['section', 'source', 'role', 'include', 'exclude', 'via'];
 
+function filled(source) {
+	if (source?.['.type'] != 'source') return false;
+	if (source.type == 'subscription') return type(source.url) == 'string' && length(trim(source.url));
+	if (source.type == 'links') return length(source.link || []);
+	if (source.type == 'json') return length(trim(source.outbound_json || ''));
+	return source.type == 'interface';
+}
+
 export function applyHappPreset(current, native, patches, runtime, ignored) {
 	let version = runtime?.experimental;
 	let parts = type(version) == 'string' ? match(version, /^v?([0-9]+)\.([0-9]+)\.([0-9]+)(-r[0-9]+)?$/) : null;
@@ -151,14 +159,6 @@ function equal(left, right) {
 function sameOption(key, left, right) {
 	if ((key == 'include' || key == 'exclude') && left == null && type(right) == 'array' && !length(right)) return true;
 	return equal(left, right);
-}
-
-function filled(source) {
-	if (source?.['.type'] != 'source') return false;
-	if (source.type == 'subscription') return type(source.url) == 'string' && length(trim(source.url));
-	if (source.type == 'links') return length(source.link || []);
-	if (source.type == 'json') return length(trim(source.outbound_json || ''));
-	return source.type == 'interface';
 }
 
 export function mergeNative(native, current, allowDeletes, ignored) {
