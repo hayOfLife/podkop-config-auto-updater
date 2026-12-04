@@ -10,6 +10,12 @@ const blocked = ['Обход', 'LTE', 'Россия', 'Russia', 'Беларус�
 	'Европа', 'Europe', 'test', 'тест', 'Китай', 'China', 'Гонконг', 'Hong Kong',
 	'Макао', 'Macau', 'Иран', 'Iran', 'КНДР', 'Куба', 'Cuba', 'Сирия', 'Syria'];
 
+export function automaticMember(rule, source) {
+	let member = { section: rule, source, role: 'server', exclude: rule == 'main' ? ['Обход', 'LTE'] : blocked };
+	if (rule == 'notUnderSanctions') member.include = allowed;
+	return member;
+};
+
 function same(a, b) { return sprintf('%J', a) == sprintf('%J', b); }
 
 export function subscriptionPatches(current, account, data, uuid, reuseExisting) {
@@ -77,9 +83,7 @@ export function subscriptionPatches(current, account, data, uuid, reuseExisting)
 				let member = current[memberName];
 				if (member && (member['.type'] != 'member' || member.source != names[i] || member.section != rule)) die('subscription_member_collision');
 				if (!member) {
-					patches[memberName] = { section: rule, source: names[i], role: 'server',
-						exclude: rule == 'main' ? ['Обход', 'LTE'] : blocked };
-					if (rule == 'notUnderSanctions') patches[memberName].include = allowed;
+					patches[memberName] = automaticMember(rule, names[i]);
 				}
 				types[memberName] = 'member';
 				push(members, memberName);

@@ -4,6 +4,7 @@ import * as core from 'core';
 import { parseConfig, selectConfig, configFields, mergeConfig } from 'config';
 import { sourceRequest } from 'source';
 import { applyPatch, atomicWrite, writePrivate } from 'transaction';
+import { applyHappPreset, attachLocalSources } from 'experimental';
 
 const statePath = '/tmp/podkop-config-auto-updater/schedule.json';
 const statusPath = '/tmp/podkop-config-auto-updater/status.json';
@@ -94,12 +95,18 @@ function update() {
 	let nativeCurrent = {};
 	if (feed.native) podkop.foreach('podkop', null, entry => { nativeCurrent[entry['.name']] = entry; });
 	let runtime = null;
-	if (feed.native && (feed.native.dns_servers || exists(feed.settings, 'dns_mode')))
+	if (feed.native && (feed.native.dns_servers || exists(feed.settings, 'dns_mode') || config.happ_user_agent != '0'))
 		runtime = { experimental: installedVersion('podkop-exp'), stable: installedVersion('podkop') };
 	let merged = mergeConfig(section, podkop.get_all('podkop', 'settings') || {}, feed, config.allow_deletes == '1', ignored,
 		podkop.get_all('podkop', 'notUnderSanctions') || {}, nativeCurrent, runtime);
+	if (feed.native && config.happ_user_agent != '0')
+		merged.counts.native.added += applyHappPreset(nativeCurrent, merged.native, merged.patches, runtime, ignored);
+	if (feed.native && config.auto_attach_sources != '0')
+		merged.counts.native.added += attachLocalSources(nativeCurrent, merged.native, merged.patches, ignored);
 	let changed = applyPatch({ work, config: '/etc/config/podkop', backup: '/tmp/podkop-config-auto-updater/previous-podkop' },
-		merged.patches, original, pending, () => {
+		merged.patches, original, () => pending() ||
+			((cursor().get('podkop_config_auto_updater', 'main', 'happ_user_agent') || '1') != (config.happ_user_agent || '1')) ||
+			((cursor().get('podkop_config_auto_updater', 'main', 'auto_attach_sources') || '1') != (config.auto_attach_sources || '1')), () => {
 			status({ state: 'running', stage: 'restarting', revision: feed.revision });
 			return system([helper, 'restart'], 180000) == 0;
 		}, merged.order, merged.native);

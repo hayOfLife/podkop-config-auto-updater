@@ -2,12 +2,48 @@ import { escapeURI } from 'providers';
 import { buildBrowsec } from 'browsec';
 import { buildSubix, buildNeoVps } from 'subix';
 import { subscriptionPatches } from 'subscriptions';
+import { applyHappPreset, attachLocalSources } from 'experimental';
 
 let passed = 0;
 function check(value, title) { if (!value) die(title); passed++; }
 function rejects(fn, title) { let failed = false; try { fn(); } catch (error) { failed = true; } check(failed, title); }
 
 let oldUuid = '00000000-0000-4000-8000-000000000001';
+let nativeSources = {
+	local: { '.type': 'source', type: 'subscription', user_agent_preset: 'custom' },
+	protected: { '.type': 'source', type: 'subscription' },
+	links: { '.type': 'source', type: 'links' }
+};
+let nativePatch = { new_source: { type: 'subscription' } };
+let native = { patches: nativePatch, types: { new_source: 'source' } };
+let patchResult = { ...nativePatch };
+check(applyHappPreset(nativeSources, native, patchResult, { experimental: '0.8.20-r1' }, []) == 0,
+	'older experimental versions retain existing settings');
+check(applyHappPreset(nativeSources, native, patchResult, { experimental: '0.8.24-r1' }, ['sources.protected.user_agent_preset']) == 2,
+	'apply Happ to local and newly declared subscriptions');
+check(patchResult.local.user_agent_preset == 'happ' && patchResult.new_source.user_agent_preset == 'happ' &&
+	!patchResult.protected && !patchResult.links, 'preserve protected and non-subscription sources');
+check(applyHappPreset(nativeSources, native, {}, { experimental: '0.8.24-r1', stable: '0.7.24' }, []) == 0,
+	'do not change an ambiguous installation');
+
+let autoCurrent = {
+	main: { '.type': 'section' }, notUnderSanctions: { '.type': 'section' },
+	local: { '.type': 'source', type: 'subscription', url: 'https://example.test/sub' },
+	links: { '.type': 'source', type: 'links', link: ['vless://example'] },
+	interface: { '.type': 'source', type: 'interface' },
+	old: { '.type': 'member', section: 'main', source: 'local', role: 'server', exclude: ['manual'] }
+};
+let autoNative = { types: {}, patches: {}, member_names: [], replace_members: [] }, autoPatches = {};
+check(attachLocalSources(autoCurrent, autoNative, autoPatches, []) == 3, 'attach missing source and rule pairs');
+check(!autoPatches.old && autoPatches.pca_auto_n0.source == 'links' &&
+	length(autoPatches.pca_auto_n0.include) > 0 && index(autoPatches.pca_auto_n0.exclude, 'AUTO') >= 0,
+	'preserve existing member and filter newly attached sources');
+let afterAuto = { ...autoCurrent };
+for (let name, member in autoPatches) afterAuto[name] = { ...member, '.type': 'member' };
+check(attachLocalSources(afterAuto, { types: {}, member_names: [], replace_members: [] }, {}, []) == 0,
+	'repeated attachment is idempotent');
+rejects(() => attachLocalSources(autoCurrent, { types: {}, member_names: [], replace_members: ['main'] }, {}, []),
+	'refuse conflicting membership replacement');
 let newUuid = '00000000-0000-4000-8000-000000000002';
 let seed = 'vless://' + oldUuid + '@192.0.2.1:63821?encryption=none&security=reality&type=tcp' +
 	'&flow=xtls-rprx-vision&fp=firefox&pbk=TEST_KEY&sid=0123456789abcdef&sni=example.com#Browsec';

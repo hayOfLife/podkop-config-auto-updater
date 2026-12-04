@@ -31,6 +31,7 @@ function accountUnchanged(account) {
 	let latest = check.get_all('podkop_config_auto_updater', account['.name']) || {};
 	let active = check.get_all('podkop_config_auto_updater', 'main') || {};
 	if (active.enabled != '1' || active.subscriptions_enabled == '0') return false;
+	if ((active.happ_user_agent || '1') != (settings.happ_user_agent || '1')) return false;
 	for (let key in ['provider', 'login', 'password', 'url'])
 		if ((latest[key] || '') != (account[key] || '')) return false;
 	return true;
@@ -72,12 +73,12 @@ function getFeed(account, taskWork) {
 	else if (account.provider == 'subix') {
 		if (type(account.url) != 'string' || !match(account.url, /^https:\/\/subix\.ru\/[A-Za-z0-9_-]+\/?$/)) die('subix_invalid_url');
 		url = account.url;
-		writePrivate(taskWork + '/headers', 'Accept: */*\nUser-Agent: podkop/0.8.12\n');
+		writePrivate(taskWork + '/headers', 'Accept: */*\nUser-Agent: ' + (settings.happ_user_agent == '0' ? 'podkop/0.8.12' : 'Happ/4.8.3/Linux') + '\n');
 	}
 	else if (account.provider == 'neovps') {
 		if (type(account.url) != 'string' || !match(account.url, /^https:\/\/neovps\.app\/s\/[A-Za-z0-9_-]+\/?$/)) die('neovps_invalid_url');
 		url = account.url;
-		writePrivate(taskWork + '/headers', 'Accept: */*\nUser-Agent: podkop/0.8.12\n');
+		writePrivate(taskWork + '/headers', 'Accept: */*\nUser-Agent: ' + (settings.happ_user_agent == '0' ? 'podkop/0.8.12' : 'Happ/4.8.3/Linux') + '\n');
 	}
 	else die('subscription_unknown_provider');
 	writePrivate(taskWork + '/subscription-curl', 'url = "' + url + '"\n');

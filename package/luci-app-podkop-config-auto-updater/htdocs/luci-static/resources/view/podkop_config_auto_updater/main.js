@@ -39,6 +39,7 @@ var errors = {
 	experimental_version_required: 'Этот конфиг требует установленного Podkop Experimental 0.8.8 с новым форматом источников. Обновите Podkop и дождитесь штатной миграции его настроек.',
 	experimental_config_required: 'В Podkop Experimental используется новый формат источников. Укажите экспериментальный файл схемы 4 вместо прежнего split.json.',
 	experimental_dns_version_required: 'Новый список DNS и режим его опроса требуют Podkop Experimental 0.8.9 или новее. Настройки не применены. Используйте прежний split_experimental.json для 0.8.8 либо обновите Podkop.',
+	auto_sources_replace_conflict: 'Автоподключение серверов несовместимо с replace_members в файле: удалите replace_members из конфига или выключите автоподключение. Настройки не применены.',
 	invalid_dns_servers: 'Проверьте список DNS: нужны уникальные имена, допустимые типы и адреса. Для DNS провайдера адрес не задаётся.',
 	invalid_dns_mode: 'Режим опроса DNS должен быть order («По порядку») либо fastest («Сначала самый быстрый»).',
 	dns_delete_disabled: 'Для замены прежнего списка DNS разрешите автоматическое применение удалений. Настройки не применены.',
@@ -343,6 +344,18 @@ return view.extend({
 		option.default = '1';
 		option.rmempty = false;
 		option.description = 'По расписанию программы обновляет серверы добавленных подписок. Существующие фильтры правил сохраняются.';
+		option = section.option(form.Flag, 'happ_user_agent', 'Запрашивать подписки как Happ');
+		option.default = '1';
+		option.rmempty = false;
+		option.description = 'Для всех нативных подписок Podkop Experimental 0.8.21+ выставляет Happ при применении файла настроек. ' +
+			'Также использует Happ при загрузке Subix и NeoVPS в этом приложении; Browsec использует собственный API. ' +
+			'При выключении новые изменения не вносятся, уже выставленные настройки Podkop остаются. Провайдер может вернуть другой формат или учесть устройство.';
+		option = section.option(form.Flag, 'auto_attach_sources', 'Автоматически подключать серверы к правилам');
+		option.default = '1';
+		option.rmempty = false;
+		option.description = 'При применении файла Experimental добавляет в main и notUnderSanctions отсутствующие привязки подписок и списков серверов. ' +
+			'Новые строки получают фильтры стран и исключения; существующие строки сохраняются. Интерфейсы и JSON-источники не добавляются. ' +
+			'Выключение не удаляет уже созданные строки.';
 		option = section.option(form.Flag, 'disable_ipv6', 'Выключить ip v6');
 		option.default = '0';
 		option.rmempty = false;

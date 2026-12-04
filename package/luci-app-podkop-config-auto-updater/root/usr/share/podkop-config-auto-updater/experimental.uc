@@ -1,8 +1,65 @@
 import { validateDnsServers } from 'dns';
+import { automaticMember } from 'subscriptions';
 
 const rules = ['main', 'notUnderSanctions'];
 const sourceFields = ['type', 'label', 'url', 'update_interval'];
 const memberFields = ['section', 'source', 'role', 'include', 'exclude', 'via'];
+
+export function applyHappPreset(current, native, patches, runtime, ignored) {
+	let version = runtime?.experimental;
+	let parts = type(version) == 'string' ? match(version, /^v?([0-9]+)\.([0-9]+)\.([0-9]+)(-r[0-9]+)?$/) : null;
+	if (runtime?.stable || !parts || (int(parts[1]) == 0 &&
+		(int(parts[2]) < 8 || (int(parts[2]) == 8 && int(parts[3]) < 21)))) return 0;
+	let effective = {};
+	for (let name, values in current) effective[name] = { ...values };
+	for (let name, values in native.patches)
+		effective[name] = { ...(effective[name] || {}), ...values, '.type': native.types[name] };
+	let count = 0;
+	for (let name, source in effective) {
+		if (source['.type'] != 'source' || source.type != 'subscription' || source.user_agent_preset == 'happ' ||
+			index(ignored || [], 'sources.' + name + '.user_agent_preset') >= 0) continue;
+		if (!patches[name]) patches[name] = {};
+		patches[name].user_agent_preset = 'happ';
+		native.types[name] = 'source';
+		count++;
+	}
+	return count;
+};
+
+export function attachLocalSources(current, native, patches, ignored) {
+	if (length(native.replace_members || [])) die('auto_sources_replace_conflict');
+	let effective = {};
+	for (let name, values in current) effective[name] = { ...values };
+	for (let name, values in patches)
+		effective[name] = { ...(effective[name] || {}), ...values, '.type': native.types[name] || effective[name]?.['.type'] };
+	let count = 0;
+	for (let sourceName in sort(keys(effective))) {
+		let source = effective[sourceName];
+		if (source['.type'] != 'source' || index(['subscription', 'links'], source.type) < 0 || !filled(source)) continue;
+		for (let rule in rules) {
+			if (effective[rule]?.['.type'] != 'section' || index(ignored || [], 'membership.' + rule) >= 0) continue;
+			let found = false;
+			for (let name, member in effective) {
+				if (member['.type'] == 'member' && member.source == sourceName && member.section == rule &&
+					(member.role || 'server') == 'server') { found = true; break; }
+			}
+			if (found) continue;
+			let prefix = rule == 'main' ? 'pca_auto_m' : 'pca_auto_n', name;
+			for (let i = 0; i < 1024; i++) {
+				let candidate = prefix + i;
+				if (!exists(effective, candidate)) { name = candidate; break; }
+			}
+			if (!name) die('native_section_collision');
+			let member = automaticMember(rule, sourceName);
+			patches[name] = member;
+			native.types[name] = 'member';
+			push(native.member_names, name);
+			effective[name] = { ...member, '.type': 'member' };
+			count++;
+		}
+	}
+	return count;
+};
 
 function safeName(name) {
 	return type(name) == 'string' && match(name, /^[A-Za-z_][A-Za-z0-9_]{0,63}$/) &&
