@@ -245,7 +245,7 @@ esac
         reset()
         write('/etc/init.d/podkop', '#!/bin/sh\nexit 0\n', True)
         write('/etc/config/podkop', "config settings 'settings'\n option config_version '2'\nconfig section 'main'\n")
-        write('/etc/config/podkop_config_auto_updater', "config settings 'main'\n option config_url 'https://example.test/dns.json'\n" +
+        write('/etc/config/podkop_config_auto_updater', "config settings 'main'\n option happ_user_agent '0'\n option config_url 'https://example.test/dns.json'\n" +
               (" list ignored_options 'settings.dns_servers'\n list ignored_options 'settings.dns_mode'\n" if with_ignored_dns else ''))
         feed = dict(dns_feed)
         if not with_ignored_dns:
@@ -257,6 +257,30 @@ esac
         assert code == 0 and report['state'] == 'unchanged', report
         assert (root / 'etc/config/podkop').read_bytes() == before_config
         assert not (root / 'fixtures/version-queries').exists(), 'Unselected new DNS settings must not query packages'
+        checks += 1
+
+    for version, happ, attach, expect_happ, expected_members in [
+            ('0.8.24-r1', '1', '1', True, 2),
+            ('0.8.20-r1', '1', '1', False, 2),
+            ('0.8.24-r1', '0', '0', False, 0)]:
+        reset()
+        write('/etc/init.d/podkop', '#!/bin/sh\nexit 0\n', True)
+        write('/etc/config/podkop', "config settings 'settings'\n option config_version '2'\n"
+              "config section 'main'\nconfig section 'notUnderSanctions'\n"
+              "config source 'local'\n option type 'subscription'\n option url 'https://example.test/sub'\n")
+        write('/etc/config/podkop_config_auto_updater', "config settings 'main'\n option enabled '1'\n"
+              " option config_url 'https://example.test/config'\n option happ_user_agent '" + happ + "'\n"
+              " option auto_attach_sources '" + attach + "'\n")
+        write('/fixtures/installed/podkop-exp', version)
+        write('/fixtures/feed.json', json.dumps({'schema_version': 4, 'revision': 'auto-source-test',
+              'main': {}, 'notUnderSanctions': {}, 'settings': {}, 'sources': {}, 'members': {}}))
+        code, report = command('run', 'update')
+        assert code == 0, (version, happ, attach, report)
+        applied = (root / 'etc/config/podkop').read_text()
+        assert ("option user_agent_preset 'happ'" in applied) == expect_happ
+        assert applied.count('config member ') == expected_members
+        code, report = command('run', 'update')
+        assert code == 0 and report['state'] == 'unchanged', report
         checks += 1
 
     def wait_config():
