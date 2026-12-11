@@ -431,7 +431,8 @@ return view.extend({
 			var nativeLabels = {type: 'Тип источника', label: 'Название', url: 'Ссылка на подписку', update_interval: 'Интервал обновления подписки',
 				link: 'Ссылки на серверы', section: 'Правило', source: 'Источник', role: 'Роль',
 				include: 'Имя содержит', exclude: 'Имя не содержит', via: 'Подключаться через'};
-			var youtubeLabels = {label: 'Название', enabled: 'Включить правило', community_lists: 'Списки сообщества'};
+			var youtubeLabels = {label: 'Название', enabled: 'Включить правило', community_lists: 'Списки сообщества',
+				check_url: 'Адреса проверки серверов этого правила'};
 			var label = labels[field] || (parts[0] === 'youtube' ? youtubeLabels[parts[1]] : null) ||
 				(parts.length === 3 ? parts[1] + ': ' + (nativeLabels[parts[2]] || parts[2]) : field);
 			var control = section.option(form.Flag, '_apply_' + field.replace(/\./g, '_'), label);

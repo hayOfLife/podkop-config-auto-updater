@@ -198,6 +198,31 @@ check(!exists(adoptedAlias.patches, 'provider') && adoptedAlias.patches.nas_prov
 rejects(() => mergeConfig(youtubeCurrent.main, youtubeCurrent.settings, youtubeFeed, true, [],
 	youtubeCurrent.notUnderSanctions, youtubeCurrent, { experimental: '0.8.24-r1' }), 'YouTube feed requires Experimental 0.8.25');
 
+let youtubeCheck = 'https://video.example/generate_204';
+let localCheck = 'https://video.example/status';
+let checkInput = { ...youtubeInput, youtube: { ...youtubeInput.youtube, check_url: [youtubeCheck] } };
+function mergeYoutubeChecks(input, old, ignored, allowDeletes) {
+	let state = { ...youtubeCurrent, main: { ...youtubeCurrent.main, user_domains_text: '' },
+		rule1: { ...youtubeCurrent.rule1, check_url: old } };
+	return mergeConfig(state.main, state.settings, selectConfig(input, ignored), allowDeletes, ignored,
+		state.notUnderSanctions, state, latest).patches.rule1;
+}
+check(join(',', mergeYoutubeChecks(checkInput, localCheck, [], true).check_url) == localCheck + ',' + youtubeCheck,
+	'add a check URL to the existing YouTube rule and preserve its previous check URL');
+check(!exists(mergeYoutubeChecks(checkInput, [localCheck, youtubeCheck], [], true), 'check_url'),
+	'repeat application does not duplicate the check URL');
+check(!exists(mergeYoutubeChecks(checkInput, [localCheck], ['youtube.check_url'], true), 'check_url'),
+	'disabling YouTube check URLs preserves the local list');
+let removeCheck = { ...youtubeInput, youtube: { ...youtubeInput.youtube, check_url: [{ value: youtubeCheck, delete: true }] } };
+check(join(',', mergeYoutubeChecks(removeCheck, [localCheck, youtubeCheck], [], true).check_url) == localCheck &&
+	!exists(mergeYoutubeChecks(removeCheck, [localCheck, youtubeCheck], [], false), 'check_url'),
+	'delete a YouTube check URL only when deletions are enabled');
+check(index(configFields(checkInput), 'youtube.check_url') >= 0, 'expose the YouTube check URL list as one option');
+rejectsCode(() => selectConfig({ ...youtubeInput, youtube: { ...youtubeInput.youtube, check_url: youtubeCheck } }, []),
+	'invalid_native_rule', 'YouTube check URL must be a list');
+rejectsCode(() => selectConfig({ ...youtubeInput, youtube: { ...youtubeInput.youtube, check_url: ['https:///path'] } }, ['youtube.check_url']),
+	'invalid_setting', 'reject a check URL missing its host even when the option is ignored');
+
 let stock = { settings: nativeCurrent.settings, main: nativeCurrent.main,
 	src1: { '.type': 'source' }, stock_main: { '.type': 'member', section: 'main', source: 'src1', role: 'server' } };
 let onStock = mergeConfig(stock.main, stock.settings, youtubeFeed, true, [], {}, stock, latest);

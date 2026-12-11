@@ -89,6 +89,11 @@ function validateSetting(key, value) {
 	if (key == 'urltest_download_check' && index(['default', 'off', 'custom'], value) < 0) die('invalid_setting');
 }
 
+function validateCheckUrl(value) {
+	let url = match(value, /^https?:\/\/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:([0-9]{1,5}))?([/?#][!-~]*)?$/i);
+	if (!url || (url[3] && int(url[3]) > 65535)) die('invalid_setting');
+}
+
 export function validateConfig(input) {
 	if (input?.schema_version === 1)
 		return { sections: { main: { lists: core.validateFeed(input), options: {} } }, settings: {}, revision: input.revision };
@@ -110,9 +115,11 @@ export function validateConfig(input) {
 			if (index(key, '\u0000') >= 0 || match(key, /[[:space:][:cntrl:]]/) || !match(key, /^[a-z][a-z0-9_]{0,63}$/)) die('invalid_option_name');
 			if (group == 'settings' && index([...settingsFields, ...(native ? nativeSettingsFields : [])], key) < 0) die('unsupported_setting');
 			if (group == 'settings' && key == 'dns_mode' && type(value) != 'string') die('invalid_dns_mode');
+			let youtubeCheck = group == 'youtube' && key == 'check_url';
 			if (group == 'youtube' &&
 				!((key == 'label' && value == 'YouTube') || (key == 'enabled' && value == '1') ||
-					(key == 'community_lists' && type(value) == 'array' && length(value) == 1 && value[0] == 'youtube')))
+					(key == 'community_lists' && type(value) == 'array' && length(value) == 1 && value[0] == 'youtube') ||
+					(youtubeCheck && type(value) == 'array')))
 				die('invalid_native_rule');
 			if (native && group != 'settings' && index(oldExitFields, key) >= 0) die('invalid_native_rule');
 			if (group != 'settings' && index(listFields, key) >= 0) { lists[key] = value; continue; }
@@ -127,6 +134,7 @@ export function validateConfig(input) {
 				let entries = map(value, operation);
 				let seen = {};
 				for (let entry in entries) {
+					if (youtubeCheck) validateCheckUrl(entry.value);
 					if (exists(seen, entry.value) && seen[entry.value] != entry.remove) die('conflicting_operations');
 					seen[entry.value] = entry.remove;
 				}
@@ -212,6 +220,7 @@ function mergeOptions(current, operations, allowDeletes) {
 			}
 		}
 		else {
+			if (key == 'check_url' && type(old) == 'string') old = [old];
 			if (old != null && type(old) != 'array') die('option_type_conflict');
 			// Неизвестные Podkop-списки сравниваются буквально, без предположений об их формате
 			let merged = core.mergeList('literal', old || [], op.entries, allowDeletes);

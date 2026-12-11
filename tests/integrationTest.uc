@@ -114,7 +114,8 @@ check(fs.readfile(paths.config) == otherRuleMember, 'unrelated member id collisi
 let youtubeOriginal = nativeOriginal +
 	"config section 'rule1'\n option label 'YouTube'\n list community_lists 'youtube'\n" +
 	"config member\n option section 'rule1'\n option source 'old_source'\n option role 'server'\n";
-let youtubeInput = { ...nativeInput, replace_members: [], youtube: { label: 'YouTube', enabled: '1', community_lists: ['youtube'] },
+let youtubeInput = { ...nativeInput, replace_members: [], youtube: { label: 'YouTube', enabled: '1', community_lists: ['youtube'],
+	check_url: ['https://video.example/generate_204'] },
 	sources: { provider: { type: 'subscription', url: 'https://old.example/sub', update_interval: 'auto' } },
 	members: { ...nativeInput.members,
 		youtube_provider: { section: 'youtube', source: 'provider', role: 'server', include: ['🇳🇱'], exclude: ['Обход', 'LTE'] },
@@ -138,6 +139,8 @@ youtubeCursor.foreach('podkop', 'member', member => {
 check(join(',', orderedRules) == 'rule1,notUnderSanctions,main,other', 'YouTube has precedence over both shared rules');
 check(join(',', sources) == 'old_source' && join(',', sort(youtubeRoles)) == 'fallback,server',
 	'one native subscription is shared with both YouTube rows');
+check(youtubeCursor.get('podkop', 'rule1', 'check_url')[0] == 'https://video.example/generate_204',
+	'YouTube probe address is stored as a list on its existing rule');
 let youtubeRepeat = mergeYoutube(), youtubeText = fs.readfile(paths.config);
 check(!applyPatch(paths, youtubeRepeat.patches, youtubeText, () => false, () => { die('unexpected YouTube restart'); },
 	youtubeRepeat.order, youtubeRepeat.native), 'repeat applies no changes or restart');
