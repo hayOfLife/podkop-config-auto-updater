@@ -39,6 +39,7 @@ var errors = {
 	experimental_version_required: 'Этот конфиг требует установленного Podkop Experimental 0.8.8 с новым форматом источников. Обновите Podkop и дождитесь штатной миграции его настроек.',
 	experimental_config_required: 'В Podkop Experimental используется новый формат источников. Укажите экспериментальный файл схемы 4 вместо прежнего split.json.',
 	experimental_dns_version_required: 'Новый список DNS и режим его опроса требуют Podkop Experimental 0.8.9 или новее. Настройки не применены. Используйте прежний split_experimental.json для 0.8.8 либо обновите Podkop.',
+	experimental_youtube_version_required: 'Конфиг с отдельным правилом YouTube требует Podkop Experimental 0.8.25 или новее.',
 	auto_sources_replace_conflict: 'Автоподключение серверов несовместимо с replace_members в файле: удалите replace_members из конфига или выключите автоподключение. Настройки не применены.',
 	invalid_dns_servers: 'Проверьте список DNS: нужны уникальные имена, допустимые типы и адреса. Для DNS провайдера адрес не задаётся.',
 	invalid_dns_mode: 'Режим опроса DNS должен быть order («По порядку») либо fastest («Сначала самый быстрый»).',
@@ -418,7 +419,7 @@ return view.extend({
 		}
 		var discovered = Array.isArray(status.fields) ? status.fields : [];
 		var fields = Array.from(new Set(Object.keys(labels).concat(discovered, ignoredOptions('main')).map(canonicalField)))
-			.filter(function(field) { return /^(main|notUnderSanctions|settings)\.[a-z][a-z0-9_]{0,63}$/.test(field) ||
+			.filter(function(field) { return /^(main|notUnderSanctions|youtube|settings)\.[a-z][a-z0-9_]{0,63}$/.test(field) ||
 				/^(sources|members)\.[A-Za-z_][A-Za-z0-9_]{0,63}\.[a-z][a-z0-9_]{0,63}$/.test(field) ||
 				/^membership\.(main|notUnderSanctions)$/.test(field); });
 		var heading = section.option(form.DummyValue, '_apply_heading', 'Какие настройки применять из конфига');
@@ -428,8 +429,11 @@ return view.extend({
 		function addField(field) {
 			var parts = field.split('.');
 			var nativeLabels = {type: 'Тип источника', label: 'Название', url: 'Ссылка на подписку', update_interval: 'Интервал обновления подписки',
-				section: 'Правило', source: 'Источник', role: 'Роль', include: 'Имя содержит', exclude: 'Имя не содержит', via: 'Подключаться через'};
-			var label = labels[field] || (parts.length === 3 ? parts[1] + ': ' + (nativeLabels[parts[2]] || parts[2]) : field);
+				link: 'Ссылки на серверы', section: 'Правило', source: 'Источник', role: 'Роль',
+				include: 'Имя содержит', exclude: 'Имя не содержит', via: 'Подключаться через'};
+			var youtubeLabels = {label: 'Название', enabled: 'Включить правило', community_lists: 'Списки сообщества'};
+			var label = labels[field] || (parts[0] === 'youtube' ? youtubeLabels[parts[1]] : null) ||
+				(parts.length === 3 ? parts[1] + ': ' + (nativeLabels[parts[2]] || parts[2]) : field);
 			var control = section.option(form.Flag, '_apply_' + field.replace(/\./g, '_'), label);
 			control.default = '1';
 			control.rmempty = false;
@@ -444,12 +448,16 @@ return view.extend({
 			};
 			control.remove = function(sectionId) { this.write(sectionId, '1'); };
 		}
-		[['main.', 'Секция MAIN'], ['notUnderSanctions.', 'Секция notUnderSanctions'], ['settings.', 'Общие настройки Podkop'],
-			['sources.', 'Источники подписок Experimental'], ['members.', 'Фильтры и строки серверов Experimental']].forEach(function(group) {
+		[['main.', 'Секция MAIN'], ['notUnderSanctions.', 'Секция notUnderSanctions'], ['youtube.', 'Секция YouTube'], ['settings.', 'Общие настройки Podkop'],
+			['sources.', 'Источники серверов Experimental'], ['members.', 'Фильтры и строки серверов Experimental']].forEach(function(group) {
+			var groupFields = fields.filter(function(field) {
+				return field.indexOf(group[0]) === 0 || field === 'membership.' + group[0].slice(0, -1);
+			});
+			if (group[0] === 'youtube.' && !groupFields.length) return;
 			var title = section.option(form.DummyValue, '_heading_' + group[0].replace('.', ''), '');
 			title.rawhtml = true;
 			title.cfgvalue = function() { return '<h3>' + group[1] + '</h3>'; };
-			fields.filter(function(field) { return field.indexOf(group[0]) === 0 || field === 'membership.' + group[0].slice(0, -1); }).forEach(addField);
+			groupFields.forEach(addField);
 		});
 
 		var subscriptions = map.section(form.GridSection, 'subscription', 'Добавление подписок');

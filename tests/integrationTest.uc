@@ -111,6 +111,37 @@ rejects(() => applyPatch(paths, nativeMerged.patches, otherRuleMember, () => fal
 	nativeMerged.order, nativeMerged.native), 'native transaction cannot steal an unrelated member id');
 check(fs.readfile(paths.config) == otherRuleMember, 'unrelated member id collision preserves original file');
 
+let youtubeOriginal = nativeOriginal +
+	"config section 'rule1'\n option label 'YouTube'\n list community_lists 'youtube'\n" +
+	"config member\n option section 'rule1'\n option source 'old_source'\n option role 'server'\n";
+let youtubeInput = { ...nativeInput, replace_members: [], youtube: { label: 'YouTube', enabled: '1', community_lists: ['youtube'] },
+	sources: { provider: { type: 'subscription', url: 'https://old.example/sub', update_interval: 'auto' } },
+	members: { ...nativeInput.members,
+		youtube_provider: { section: 'youtube', source: 'provider', role: 'server', include: ['🇳🇱'], exclude: ['Обход', 'LTE'] },
+		youtube_fallback: { section: 'youtube', source: 'provider', role: 'fallback', exclude: ['🇳🇱', 'Обход', 'LTE'] } } };
+function mergeYoutube() {
+	let stored = cursor(root, root + '/work/delta'), current = {};
+	stored.foreach('podkop', null, item => { current[item['.name']] = item; });
+	return mergeConfig(current.main, current.settings, selectConfig(youtubeInput, []), true, [],
+		current.notUnderSanctions, current, { experimental: '0.8.25-r1' });
+}
+writePrivate(paths.config, youtubeOriginal);
+let youtubeMerged = mergeYoutube();
+check(applyPatch(paths, youtubeMerged.patches, youtubeOriginal, () => false, () => true,
+	youtubeMerged.order, youtubeMerged.native), 'applies YouTube, reusing an existing subscription and anonymous member');
+let youtubeCursor = cursor(root, root + '/work/delta'), orderedRules = [], youtubeRoles = [], sources = [];
+youtubeCursor.foreach('podkop', 'section', section => { push(orderedRules, section['.name']); });
+youtubeCursor.foreach('podkop', 'source', source => { push(sources, source['.name']); });
+youtubeCursor.foreach('podkop', 'member', member => {
+	if (member.section == 'rule1' && member.source == 'old_source') push(youtubeRoles, member.role);
+});
+check(join(',', orderedRules) == 'rule1,notUnderSanctions,main,other', 'YouTube has precedence over both shared rules');
+check(join(',', sources) == 'old_source' && join(',', sort(youtubeRoles)) == 'fallback,server',
+	'one native subscription is shared with both YouTube rows');
+let youtubeRepeat = mergeYoutube(), youtubeText = fs.readfile(paths.config);
+check(!applyPatch(paths, youtubeRepeat.patches, youtubeText, () => false, () => { die('unexpected YouTube restart'); },
+	youtubeRepeat.order, youtubeRepeat.native), 'repeat applies no changes or restart');
+
 let dnsOriginal = nativeOriginal + "config dns_server 'dns_provider'\n option type 'udp'\n option server '192.0.2.53'\nconfig source 'manual_source'\n option type 'links'\n list link 'vless://manual@example.test:443'\nconfig dns_server 'dns_obsolete'\n option type 'dot'\n option server 'old-dns.example'\nconfig section 'manual_rule'\n option manual 'preserve'\n";
 let dnsInput = { ...nativeInput, settings: { ...nativeInput.settings, dns_mode: 'order' }, dns_servers: [
 	{ name: 'dns_cloudflare', type: 'doh', server: 'cloudflare-dns.com/dns-query' },

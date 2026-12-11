@@ -95,7 +95,7 @@ function update() {
 	let nativeCurrent = {};
 	if (feed.native) podkop.foreach('podkop', null, entry => { nativeCurrent[entry['.name']] = entry; });
 	let runtime = null;
-	if (feed.native && (feed.native.dns_servers || exists(feed.settings, 'dns_mode') || config.happ_user_agent != '0'))
+	if (feed.native && (exists(feed.sections, 'youtube') || feed.native.dns_servers || exists(feed.settings, 'dns_mode') || config.happ_user_agent != '0'))
 		runtime = { experimental: installedVersion('podkop-exp'), stable: installedVersion('podkop') };
 	let merged = mergeConfig(section, podkop.get_all('podkop', 'settings') || {}, feed, config.allow_deletes == '1', ignored,
 		podkop.get_all('podkop', 'notUnderSanctions') || {}, nativeCurrent, runtime);

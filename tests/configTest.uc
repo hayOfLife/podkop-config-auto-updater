@@ -169,6 +169,54 @@ let nativeCurrent = {
 	unrelated: { '.type': 'member', section: 'other', source: 'old_source', role: 'server' }
 };
 let nativeFeed = selectConfig(nativeInput, []);
+let youtubeMember = { section: 'youtube', source: 'provider', role: 'server', include: ['🇳🇱'], exclude: ['Обход', 'LTE'] };
+let youtubeFallback = { section: 'youtube', source: 'provider', role: 'fallback', include: [], exclude: ['🇳🇱', 'Обход', 'LTE'] };
+let youtubeInput = { ...nativeInput, replace_members: [], youtube: { label: 'YouTube', enabled: '1', community_lists: ['youtube'] },
+	members: { ...nativeInput.members, youtube_provider: youtubeMember, youtube_fallback: youtubeFallback } };
+let youtubeFeed = selectConfig(youtubeInput, []);
+let youtubeCurrent = { ...nativeCurrent,
+	src1: { '.type': 'source', ...youtubeInput.sources.provider },
+	rule1: { '.type': 'section', ...youtubeInput.youtube },
+	local_main: { '.type': 'member', section: 'main', source: 'src1', role: 'server' },
+	local_youtube: { '.type': 'member', ...youtubeMember, section: 'rule1', source: 'src1' },
+	local_fallback: { '.type': 'member', ...youtubeFallback, section: 'rule1', source: 'src1' } };
+let latest = { experimental: '0.8.25-r1' };
+let youtubePatches = mergeConfig(youtubeCurrent.main, youtubeCurrent.settings, youtubeFeed, true, [],
+	youtubeCurrent.notUnderSanctions, youtubeCurrent, latest);
+check(join(',', youtubePatches.order) == 'rule1,notUnderSanctions,main', 'existing YouTube rule keeps its ID and takes precedence');
+check(!exists(youtubePatches.patches, 'provider') && youtubePatches.patches.nas_provider.source == 'src1',
+	'existing subscription with the same URL is reused');
+check(!exists(youtubePatches.patches, 'youtube_provider') && !exists(youtubePatches.patches, 'youtube_fallback') &&
+	!exists(youtubePatches.patches, 'main_provider') && youtubePatches.patches.local_main.exclude[0] == 'ОБХОД',
+	'existing roles are reused and their feed filters are applied');
+check(!length(youtubePatches.native.delete_sections), 'adoption preserves unrelated sources and members');
+let occupiedName = { ...youtubeCurrent, provider: youtubeCurrent.old_source };
+let adoptedAlias = mergeConfig(occupiedName.main, occupiedName.settings, youtubeFeed, true, [],
+	occupiedName.notUnderSanctions, occupiedName, latest);
+check(!exists(adoptedAlias.patches, 'provider') && adoptedAlias.patches.nas_provider.source == 'src1',
+	'matching subscription URL wins over an existing different source at the requested ID');
+rejects(() => mergeConfig(youtubeCurrent.main, youtubeCurrent.settings, youtubeFeed, true, [],
+	youtubeCurrent.notUnderSanctions, youtubeCurrent, { experimental: '0.8.24-r1' }), 'YouTube feed requires Experimental 0.8.25');
+
+let stock = { settings: nativeCurrent.settings, main: nativeCurrent.main,
+	src1: { '.type': 'source' }, stock_main: { '.type': 'member', section: 'main', source: 'src1', role: 'server' } };
+let onStock = mergeConfig(stock.main, stock.settings, youtubeFeed, true, [], {}, stock, latest);
+check(onStock.patches.src1.type == 'subscription' && onStock.patches.youtube_provider.source == 'src1' &&
+	onStock.patches.youtube_fallback.role == 'fallback' && onStock.patches.youtube.community_lists[0] == 'youtube',
+	'empty stock source is populated as a native subscription and both YouTube rows point to it');
+let linksFeed = selectConfig({ ...youtubeInput,
+	sources: { provider: { type: 'links', link: ['vless://test@example.test:443'] } } }, []);
+let onLinks = mergeConfig(stock.main, stock.settings, linksFeed, true, [], {}, stock, latest);
+check(onLinks.patches.src1.type == 'links' && onLinks.patches.src1.link[0] == 'vless://test@example.test:443',
+	'direct server links are supported when the source has no subscription');
+let storedLinks = { ...stock, provider: { '.type': 'source', type: 'links', link: ['vless://local@example.test:443'] } };
+let mergedLinks = mergeConfig(storedLinks.main, storedLinks.settings, linksFeed, true, [], {}, storedLinks, latest);
+check(join(',', mergedLinks.patches.provider.link) == 'vless://local@example.test:443,vless://test@example.test:443',
+	'direct server links are added to the existing list');
+rejects(() => selectConfig({ ...youtubeInput,
+	sources: { provider: { ...youtubeInput.sources.provider, link: ['vless://test@example.test:443'] } } }, []),
+	'a source cannot mix a native subscription with direct links');
+
 let nativeResult = mergeConfig(nativeCurrent.main, nativeCurrent.settings, nativeFeed, true, [], nativeCurrent.notUnderSanctions, nativeCurrent);
 check(nativeResult.native.types.provider == 'source' && nativeResult.native.types.main_provider == 'member', 'native sources and members have explicit UCI types');
 check(join(',', nativeResult.native.delete_sections) == 'old_main', 'replace only old members of declared rules');

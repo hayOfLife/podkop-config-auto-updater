@@ -1,5 +1,5 @@
 import * as core from 'core';
-import { validateNative, nativeFields, selectNative, mergeNative } from 'experimental';
+import { validateNative, nativeFields, selectNative, mergeNative, youtubeRule } from 'experimental';
 import { mergeDnsServers } from 'dns';
 
 const listFields = ['urltest_proxy_links', 'user_domains', 'user_subnets'];
@@ -49,6 +49,7 @@ function canonicalField(field) {
 }
 
 function configGroups(input) {
+	if (input.schema_version === 4 && exists(input, 'youtube')) return ['main', 'notUnderSanctions', 'youtube', 'settings'];
 	return input.schema_version >= 3 ? ['main', 'notUnderSanctions', 'settings'] : ['main', 'settings'];
 }
 
@@ -92,7 +93,8 @@ export function validateConfig(input) {
 	if (input?.schema_version === 1)
 		return { sections: { main: { lists: core.validateFeed(input), options: {} } }, settings: {}, revision: input.revision };
 	if (type(input) != 'object' || index([2, 3, 4], input.schema_version) < 0 || type(input.main) != 'object' || type(input.settings) != 'object' ||
-		(input.schema_version >= 3 && type(input.notUnderSanctions) != 'object'))
+		(input.schema_version >= 3 && type(input.notUnderSanctions) != 'object') ||
+		(exists(input, 'youtube') && (input.schema_version !== 4 || type(input.youtube) != 'object')))
 		die('invalid_schema');
 	let native = input.schema_version === 4 ? validateNative(input) : null;
 	let groups = configGroups(input);
@@ -108,6 +110,10 @@ export function validateConfig(input) {
 			if (index(key, '\u0000') >= 0 || match(key, /[[:space:][:cntrl:]]/) || !match(key, /^[a-z][a-z0-9_]{0,63}$/)) die('invalid_option_name');
 			if (group == 'settings' && index([...settingsFields, ...(native ? nativeSettingsFields : [])], key) < 0) die('unsupported_setting');
 			if (group == 'settings' && key == 'dns_mode' && type(value) != 'string') die('invalid_dns_mode');
+			if (group == 'youtube' &&
+				!((key == 'label' && value == 'YouTube') || (key == 'enabled' && value == '1') ||
+					(key == 'community_lists' && type(value) == 'array' && length(value) == 1 && value[0] == 'youtube')))
+				die('invalid_native_rule');
 			if (native && group != 'settings' && index(oldExitFields, key) >= 0) die('invalid_native_rule');
 			if (group != 'settings' && index(listFields, key) >= 0) { lists[key] = value; continue; }
 			if (group != 'settings' && index(['user_domains_text', 'user_subnets_text'], key) >= 0) {
@@ -166,7 +172,7 @@ export function selectConfig(input, ignored) {
 	let validated = validateConfig(input);
 	if (type(ignored) != 'array') die('invalid_ignored_options');
 	for (let field in ignored)
-		if (type(field) != 'string' || (!match(field, /^(main|notUnderSanctions|settings)\.[a-z][a-z0-9_]{0,63}$/) &&
+		if (type(field) != 'string' || (!match(field, /^(main|notUnderSanctions|youtube|settings)\.[a-z][a-z0-9_]{0,63}$/) &&
 			!match(field, /^(sources|members)\.[A-Za-z_][A-Za-z0-9_]{0,63}\.[a-z][a-z0-9_]{0,63}$/) &&
 			!match(field, /^membership\.(main|notUnderSanctions)$/)) || match(field, /[[:space:][:cntrl:]]/))
 			die('invalid_ignored_options');
@@ -240,9 +246,11 @@ export function mergeConfig(main, settings, feed, allowDeletes, ignored, restric
 	let current = { main, settings, notUnderSanctions: restricted || {} };
 	ignored = map(ignored || [], canonicalField);
 	if (!feed.native && settings.config_version == '2') die('experimental_config_required');
+	let youtube = exists(feed.sections, 'youtube') ? youtubeRule(nativeCurrent, runtime) : null;
+	if (youtube) current.youtube = nativeCurrent[youtube] || {};
 	let dns = feed.native && (feed.native.dns_servers || exists(feed.settings, 'dns_mode')) ?
 		mergeDnsServers(feed.native.dns_servers, nativeCurrent, allowDeletes, runtime) : null;
-	let native = feed.native ? mergeNative(feed.native, nativeCurrent, allowDeletes, ignored) : null;
+	let native = feed.native ? mergeNative(feed.native, nativeCurrent, allowDeletes, ignored, youtube) : null;
 	if (dns) {
 		for (let name, patch in dns.patches) { native.patches[name] = patch; native.types[name] = dns.types[name]; }
 		for (let key, count in dns.counts) native.counts[key] += count;
@@ -306,7 +314,11 @@ export function mergeConfig(main, settings, feed, allowDeletes, ignored, restric
 		}
 	}
 	if (native) {
-		for (let name, member in (feed.native.original || feed.native).members) {
+		if (youtube && youtube != 'youtube') {
+			patches[youtube] = patches.youtube;
+			delete patches.youtube;
+		}
+		for (let name, member in native.members) {
 			let old = nativeCurrent[member.section] || {};
 			if (old['.type'] && old['.type'] != 'section') die('native_section_collision');
 			if (!old['.type'] && !length(keys(patches[member.section] || {}))) die('invalid_native_reference');
@@ -314,5 +326,7 @@ export function mergeConfig(main, settings, feed, allowDeletes, ignored, restric
 		for (let name, patch in native.patches) patches[name] = patch;
 		counts.native = native.counts;
 	}
-	return { patches, counts, order: feed.ordered ? ['notUnderSanctions', 'main'] : null, native };
+	let order = feed.ordered ? ['notUnderSanctions', 'main'] : null;
+	if (youtube) unshift(order, youtube);
+	return { patches, counts, order, native };
 };

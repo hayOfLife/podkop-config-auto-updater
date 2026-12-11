@@ -151,7 +151,7 @@ export function applyPatch(paths, patches, original, pending, restart, order, na
 		if (!length(keys(patches[section]))) continue;
 		let expectedType = native?.types[section] || (section == 'settings' ? 'settings' : 'section');
 		if (native && expectedType == 'member' && staged.get('podkop', section) == 'member' &&
-			index(['main', 'notUnderSanctions'], staged.get('podkop', section, 'section')) < 0) die('native_section_collision');
+			index(native.rule_names || ['main', 'notUnderSanctions'], staged.get('podkop', section, 'section')) < 0) die('native_section_collision');
 		if (!staged.get('podkop', section)) staged.set('podkop', section, expectedType);
 		if (staged.get('podkop', section) != expectedType) die('incompatible_section');
 		for (let key, value in patches[section]) {
@@ -160,12 +160,17 @@ export function applyPatch(paths, patches, original, pending, restart, order, na
 		}
 	}
 	if (order) {
-		let positions = {}, position = 0;
-		staged.foreach('podkop', null, section => { positions[section['.name']] = position++; });
 		for (let name in order)
-			if (exists(positions, name) && staged.get('podkop', name) != 'section') die('incompatible_section');
-		if (exists(positions, order[0]) && exists(positions, order[1]) && positions[order[0]] > positions[order[1]] &&
-			!staged.reorder('podkop', order[0], positions[order[1]])) die('write_failed');
+			if (staged.get('podkop', name) && staged.get('podkop', name) != 'section') die('incompatible_section');
+
+		// Вставляем правила справа налево, сохраняя порядок остальных секций
+		let present = filter(order, name => staged.get('podkop', name) == 'section');
+		for (let i = length(present) - 2; i >= 0; i--) {
+			let positions = {}, position = 0;
+			staged.foreach('podkop', null, section => { positions[section['.name']] = position++; });
+			if (positions[present[i]] > positions[present[i + 1]] &&
+				!staged.reorder('podkop', present[i], positions[present[i + 1]])) die('write_failed');
+		}
 	}
 	if (native?.dns) { orderDnsCursor(staged, native.dns); validateDnsCursor(staged, native.dns); }
 	if (native) validateNativeCursor(staged, native);
