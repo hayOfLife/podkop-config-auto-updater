@@ -6,10 +6,24 @@ action="$1"
 shift
 case "$action" in
 	fetch)
-		curl --disable --silent --fail --location --proto '=https' --proto-redir '=https' \
-			--max-redirs 5 --connect-timeout 15 --max-time 120 --max-filesize "$3" \
-			--output "$2" -- "$1" 2>/dev/null
-		exit $? ;;
+		timeout=120
+		if [ "$3" -gt 1048576 ]; then timeout=180; fi
+		for attempt in 1 2 3; do
+			curl_status=0
+			code="$(curl --disable --silent --fail --location --proto '=https' --proto-redir '=https' \
+				--max-redirs 5 --connect-timeout 15 --max-time "$timeout" --max-filesize "$3" \
+				--output "$2" --write-out '%{http_code}' -- "$1" 2>/dev/null)" || curl_status="$?"
+			case "$code" in [0-9][0-9][0-9]) ;; *) code=000 ;; esac
+
+			# Повторяем только загрузку при временной сетевой ошибке или ответе сервера
+			case "$curl_status:$code" in
+				0:200) exit 0 ;;
+				5:*|6:*|7:*|18:*|28:*|35:*|52:*|55:*|56:*|92:*|22:408|22:500|22:502|22:503|22:504|22:522|22:524)
+					if [ "$attempt" -lt 3 ]; then sleep 2; continue; fi ;;
+			esac
+			printf '%s %s %s\n' "$curl_status" "$code" "$attempt" > "$2.error"
+			exit 1
+		done ;;
 	verify)
 		printf '%s  %s\n' "$2" "$1" | sha256sum -c - >/dev/null 2>&1
 		exit $? ;;

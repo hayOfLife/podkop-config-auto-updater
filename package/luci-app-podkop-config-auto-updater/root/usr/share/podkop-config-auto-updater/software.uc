@@ -10,6 +10,7 @@ let stage = 'checking';
 let releaseVersion;
 let installedVersion;
 let availableVersion;
+let downloadError = {};
 
 function writePrivate(path, data) {
 	if (fs.writefile(path, data) !== length(data) || !fs.chmod(path, 0600)) die('write_failed');
@@ -61,7 +62,16 @@ function pending() {
 }
 
 function download(url, path, limit) {
-	if (run(['fetch', url, path, '' + limit]) != 0) die('download_failed');
+	if (run(['fetch', url, path, '' + limit], 560000) != 0) {
+		let result = match(trim(fs.readfile(path + '.error') || ''), /^([0-9]{1,3}) ([0-9]{3}) ([1-3])$/);
+		downloadError = { download_file: substr(path, length(work) + 1) };
+		if (result) {
+			downloadError.curl_exit = int(result[1]);
+			downloadError.http_status = int(result[2]);
+			downloadError.download_attempts = int(result[3]);
+		}
+		die('download_failed');
+	}
 	let size = fs.stat(path)?.size;
 	if (!size || size > limit) die('invalid_size');
 }
@@ -200,6 +210,6 @@ try {
 catch (error) {
 	let code = split(error.message || '', '\n')[0];
 	if (!match(code, /^[a-z_]+$/)) code = 'internal_error';
-	status('error', { error: code });
+	status('error', { error: code, ...downloadError });
 	exit(1);
 }

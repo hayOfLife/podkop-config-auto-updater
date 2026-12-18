@@ -75,6 +75,16 @@ case "$url" in
  */releases/download/*)
   printf '%s\\n' "$url" >> /fixtures/urls
   case "$url" in "https://github.com/$(cat /fixtures/repository)/releases/download/"*) ;; *) exit 99 ;; esac
+  case "${MOCK_ASSET_ERROR:-}" in
+   once)
+    if [ ! -f /fixtures/asset-retried ]; then
+     : > /fixtures/asset-retried
+     printf '000'
+     exit 56
+    fi ;;
+   timeout) printf '000'; exit 28 ;;
+   forbidden) printf '403'; exit 22 ;;
+  esac
   cp "/fixtures/assets/${url##*/}" "$out" ;;
  https://raw.githubusercontent.com/*)
   printf '%s\\n' "$url" >> /fixtures/urls
@@ -85,6 +95,7 @@ esac
 printf '%s' "${MOCK_HTTP_CODE:-200}"
 [ "${MOCK_HTTP_CODE:-200}" -lt 400 ] || exit 22
 ''', True)
+    write('/bin/sleep', '#!/bin/sh\n[ "$1" = 2 ]\n', True)
     write('/bin/ubus', '''#!/bin/sh
 [ "${MOCK_UBUS_FAIL:-0}" = 0 ] || exit 1
 [ "$1 $2" = 'call service' ] && [ "$3" = list ] || exit 2
@@ -599,6 +610,24 @@ esac
             if report['state'] != 'running' and not temporary: return report
             time.sleep(0.05)
         raise AssertionError('Background update did not complete')
+
+    for mode in ['once', 'timeout', 'forbidden']:
+        before = reset()
+        release = prepare_release('podkop', 'apk', variant='experimental')
+        asset = next(item for item in release['assets'] if '-aarch64-cortex-a53.apk' in item['name'])
+        command('software', 'podkop', {'MOCK_ASSET_ERROR': mode})
+        report = wait_result()
+        attempts = (root / 'fixtures/urls').read_text().splitlines().count(asset['browser_download_url'])
+        if mode == 'once':
+            assert report['state'] == 'updated' and attempts == 2, report
+        else:
+            expected = (28, 0, 3) if mode == 'timeout' else (22, 403, 1)
+            assert report['state'] == 'error' and report['error'] == 'download_failed', report
+            assert report['stage'] == 'downloading' and report['download_file'] == asset['name'], report
+            assert (report['curl_exit'], report['http_status'], report['download_attempts']) == expected, report
+            assert attempts == expected[2] and (root / 'fixtures/calls').read_text() == '', report
+        assert snapshot() == before
+        checks += 1
 
     for format, target in [('ipk', 'self'), ('apk', 'self'), ('ipk', 'podkop'), ('apk', 'podkop')]:
         before = reset(format)

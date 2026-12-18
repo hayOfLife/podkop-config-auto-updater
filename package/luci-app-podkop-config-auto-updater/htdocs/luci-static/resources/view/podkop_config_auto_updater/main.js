@@ -151,6 +151,35 @@ function softwareVersionsText(versions) {
 	return lines.join('\n');
 }
 
+function softwareDownloadText(status) {
+	var file = status.download_file === 'release.json' ? 'сведения о релизе' :
+		(status.download_file ? 'пакет ' + status.download_file : 'файл обновления');
+	var text = 'Не удалось скачать ' + file + ' с GitHub.';
+	var reasons = {
+		5: 'Не удалось определить адрес прокси.',
+		6: 'Не удалось определить адрес GitHub.',
+		7: 'Не удалось подключиться к серверу.',
+		18: 'Скачан только фрагмент файла.',
+		23: 'Не удалось записать файл на роутере.',
+		28: 'Истёк срок ожидания загрузки.',
+		35: 'Возникла ошибка TLS-соединения.',
+		47: 'Превышено число перенаправлений.',
+		51: 'Сертификат HTTPS-сервера не прошёл проверку.',
+		52: 'Сервер закрыл соединение без ответа.',
+		55: 'Возникла ошибка отправки данных.',
+		56: 'Соединение прервалось при получении данных.',
+		60: 'Сертификат HTTPS-сервера не прошёл проверку.',
+		63: 'Размер файла превышает допустимый предел.',
+		77: 'Не удалось прочитать доверенные сертификаты.',
+		92: 'Возникла ошибка передачи данных по HTTP/2.'
+	};
+	if (reasons[status.curl_exit]) text += ' ' + reasons[status.curl_exit];
+	if (status.http_status > 0) text += ' HTTP ' + status.http_status + '.';
+	if (status.curl_exit > 0) text += ' Код curl ' + status.curl_exit + '.';
+	if (status.download_attempts > 0) text += ' Число попыток — ' + status.download_attempts + '.';
+	return text;
+}
+
 function softwareText(status) {
 	var name = 'Podkop config auto updater';
 	if (status.target === 'podkop') name = status.variant === 'experimental' ? 'Podkop Experimental' : 'Podkop';
@@ -160,7 +189,10 @@ function softwareText(status) {
 	if (status.state === 'running') return name + ': ' + (stages[status.stage] || 'обновление выполняется') + '.';
 	if (status.state === 'updated') return name + ' обновлён.' + (status.config_changed ? ' Установщик изменил настройки; проверьте их. Резервная копия сохранена.' : '');
 	if (status.state === 'up_to_date') return name + ': обновлений нет.' + versions;
-	if (status.state === 'error') return errors[status.error] || 'Обновить программу не удалось. Проверьте состояние пакетов на роутере.';
+	if (status.state === 'error') {
+		if (status.error === 'download_failed') return softwareDownloadText(status);
+		return errors[status.error] || 'Обновить программу не удалось. Проверьте состояние пакетов на роутере.';
+	}
 	if (status.state === 'unavailable') return 'Связь с роутером временно недоступна. Проверка результата продолжится.';
 	return 'Обновление программ ещё не запускалось.';
 }

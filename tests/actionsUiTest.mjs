@@ -194,6 +194,20 @@ for (const [error, expected] of [
 	checks++;
 }
 
+for (const [details, expected] of [
+	[{}, /файл обновления с GitHub/],
+	[{download_file: 'release.json', curl_exit: 22, http_status: 403, download_attempts: 1}, /сведения о релизе.*HTTP 403/],
+	[{download_file: 'podkop-exp-test.apk', curl_exit: 28, http_status: 200, download_attempts: 3}, /podkop-exp-test.apk.*Истёк срок.*HTTP 200.*Код curl 28.*Число попыток — 3/]
+]) {
+	const app = await fixture((path, args) => Promise.resolve({code: 0,
+		stdout: JSON.stringify({state: args[0] === 'status' ? 'error' : 'running', target: 'podkop',
+			variant: 'experimental', error: 'download_failed', ...details})}));
+	await find(app.tree, 'Обновить подкоп').attributes.click();
+	assert.match(app.modals.at(-1), expected);
+	assert.doesNotMatch(app.modals.at(-1), /токен/i);
+	checks++;
+}
+
 const missingConfig = await fixture(() => Promise.resolve({code: 1, stdout: JSON.stringify({state: 'error', error: 'podkop_missing'})}));
 await find(missingConfig.tree, 'Тест соединения').attributes.click();
 assert.match(missingConfig.modals.at(-1), /Сначала установите и настройте Podkop/);
